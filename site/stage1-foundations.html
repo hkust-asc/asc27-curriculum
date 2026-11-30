@@ -13,7 +13,7 @@
     <section class="hero">
       <div class="eyebrow">Stage 1 · Weeks 1 to 3 · Modules M01 to M04</div>
       <h1>Hardware Physics, Scaling Limits, and the Roofline Model</h1>
-      <p class="lead">Every speed limit comes from physics. Use the three simulators below to feel cache misses, strong scaling ceilings, and the Roofline ridge point.</p>
+      <p class="lead">Every speed limit comes from physics. Use the four simulators below to feel cache misses, dual-socket NUMA hops, strong scaling ceilings, and the Roofline ridge point.</p>
     </section>
 
     <!-- LAB 1: CACHE LOCALITY -->
@@ -62,11 +62,51 @@
       </div>
     </section>
 
-    <!-- LAB 2: AMDAHL & GUSTAFSON -->
+    <!-- LAB 2: NUMA & FIRST-TOUCH -->
+    <section class="lab-card" id="numa">
+      <div class="lab-header">
+        <div>
+          <h2><span class="section-index">02</span>NUMA &amp; First-Touch: Local vs. Cross-Socket Bandwidth</h2>
+          <p class="lab-subtitle">Linux places each memory page on the socket that writes it first. Switch policies to compare local DDR5 channels against cross-socket UPI hops.</p>
+        </div>
+        <span class="pill blue">M02 · NUMA Locality</span>
+      </div>
+
+      <div class="lab-grid">
+        <div class="controls">
+          <div id="numa-formula"></div>
+          <div class="control-row">
+            <div class="control-label"><span>Placement Policy</span></div>
+            <div class="btn-group">
+              <button class="btn active" data-numa="serial">Serial init (Core 0)</button>
+              <button class="btn" data-numa="remote">Remote (-N 0 -m 1)</button>
+              <button class="btn" data-numa="interleave">Interleave (all)</button>
+              <button class="btn" data-numa="parallel">Parallel + close</button>
+            </div>
+          </div>
+          <div class="stat-strip" style="margin:0;">
+            <div class="stat"><div class="stat-k">NUMA Distance</div><div class="stat-v blue" id="numa-dist">10 &amp; 21</div></div>
+            <div class="stat"><div class="stat-k">UPI Share</div><div class="stat-v coral" id="numa-upi">50%</div></div>
+            <div class="stat"><div class="stat-k">Sustained B</div><div class="stat-v coral" id="numa-bw">140 GB/s</div></div>
+          </div>
+          <div class="takeaway coral" id="numa-msg">Serial setup on Core 0 places all pages on Node 0 and starves Socket 1 over UPI.</div>
+        </div>
+
+        <div class="viz-box">
+          <div style="display:flex; justify-content:space-between; font-size:12px; color:#737373; margin-bottom:8px;">
+            <span>Dual-Socket Xeon Node (2 × 8ch DDR5, 372 GB/s STREAM roof)</span>
+            <span><strong style="color:#0D9488;">Teal</strong> = Local (dist 10) · <strong style="color:#C2410C;">Coral</strong> = UPI (dist 21)</span>
+          </div>
+          <svg id="numa-svg" viewBox="0 0 640 250" role="img" aria-label="Dual-socket NUMA bandwidth and UPI traffic diagram"></svg>
+        </div>
+      </div>
+    </section>
+
+    <!-- LAB 3: AMDAHL & GUSTAFSON -->
     <section class="lab-card" id="amdahl">
       <div class="lab-header">
         <div>
-          <h2><span class="section-index">02</span>Amdahl's Law vs. Gustafson's Law</h2>
+          <h2><span class="section-index">03</span>Amdahl's Law vs. Gustafson's Law</h2>
           <p class="lab-subtitle">Slide the parallel fraction and core count. Notice how even a 5% serial section caps strong scaling at 20× forever.</p>
         </div>
         <span class="pill gold">M03 · Scaling Ceilings</span>
@@ -97,11 +137,11 @@
       </div>
     </section>
 
-    <!-- LAB 3: LIVE ROOFLINE -->
+    <!-- LAB 4: LIVE ROOFLINE -->
     <section class="lab-card" id="roofline">
       <div class="lab-header">
         <div>
-          <h2><span class="section-index">03</span>Interactive Roofline Explorer</h2>
+          <h2><span class="section-index">04</span>Interactive Roofline Explorer</h2>
           <p class="lab-subtitle">Adjust hardware peak FLOP/s, memory bandwidth, and your kernel's arithmetic intensity. Click presets to see where real ASC workloads land.</p>
         </div>
         <span class="pill teal">M04 · Roofline Model</span>
@@ -159,6 +199,16 @@
         { sym: "Thit", tex: "T_{\\mathrm{hit}}", short: "Hit latency", desc: "Time to serve data already in L1 cache (about 1 ns)." },
         { sym: "MissRate", tex: "\\mathrm{MissRate}", short: "Miss fraction", desc: "Share of accesses that miss cache (0 to 1)." },
         { sym: "Tmiss", tex: "T_{\\mathrm{miss}}", short: "Miss penalty", desc: "Extra time to fetch a 64-byte line from DRAM (about 60 ns)." }
+      ]
+    });
+
+    window.ASC27.renderFormulaBox(document.getElementById("numa-formula"), {
+      tex: "T_{\\mathrm{NUMA}} = (1 - f_{\\mathrm{rem}}) T_{\\mathrm{loc}} + f_{\\mathrm{rem}} T_{\\mathrm{UPI}}",
+      symbols: [
+        { sym: "Tnuma", tex: "T_{\\mathrm{NUMA}}", short: "Effective latency", desc: "Average memory read latency across active threads in nanoseconds." },
+        { sym: "frem", tex: "f_{\\mathrm{rem}}", short: "Remote share", desc: "Fraction of cache misses crossing the inter-socket UPI link (0 to 1)." },
+        { sym: "Tloc", tex: "T_{\\mathrm{loc}}", short: "Local latency", desc: "Same-socket DDR5 read time at NUMA distance 10 (about 82 ns)." },
+        { sym: "Tupi", tex: "T_{\\mathrm{UPI}}", short: "Remote latency", desc: "Cross-socket UPI read time at NUMA distance 21 (about 145 ns)." }
       ]
     });
 
@@ -279,7 +329,111 @@
     };
     resetCache();
 
-    // ---- LAB 2: AMDAHL & GUSTAFSON ----
+    // ---- LAB 2: NUMA & FIRST-TOUCH ----
+    const numaSvg = document.getElementById("numa-svg");
+    const numaModes = {
+      serial: {
+        dist: "10 & 21", upi: "50%", bw: "140 GB/s", lat: "114 ns",
+        n0Pages: "100% pages", n1Pages: "0% pages", c1Active: true,
+        local0: true, local1: false, upi01: true, upi10: false,
+        tone: "coral",
+        msg: "Serial setup on Core 0 places all pages on Node 0 and starves Socket 1 over UPI."
+      },
+      remote: {
+        dist: "21 only", upi: "100%", bw: "86 GB/s", lat: "145 ns",
+        n0Pages: "0% pages", n1Pages: "100% pages", c1Active: false,
+        local0: false, local1: false, upi01: false, upi10: true,
+        tone: "coral",
+        msg: "Binding CPUs to Node 0 and memory to Node 1 routes every miss across UPI at 86 GB/s."
+      },
+      interleave: {
+        dist: "10 & 21", upi: "50%", bw: "282 GB/s", lat: "114 ns",
+        n0Pages: "50% even", n1Pages: "50% odd", c1Active: true,
+        local0: true, local1: true, upi01: true, upi10: false,
+        tone: "gold",
+        msg: "Round-robin interleave wakes both DDR5 controllers at 282 GB/s while half of reads cross UPI."
+      },
+      parallel: {
+        dist: "10 local", upi: "0%", bw: "363 GB/s", lat: "82 ns",
+        n0Pages: "50% local", n1Pages: "50% local", c1Active: true,
+        local0: true, local1: true, upi01: false, upi10: false,
+        tone: "teal",
+        msg: "Parallel first-touch with OMP_PROC_BIND=close keeps both sockets local at 363 GB/s."
+      }
+    };
+    let activeNuma = "serial";
+
+    function drawNuma() {
+      const m = numaModes[activeNuma];
+      document.getElementById("numa-dist").textContent = m.dist;
+      const upiEl = document.getElementById("numa-upi");
+      upiEl.textContent = m.upi;
+      upiEl.className = "stat-v " + (m.upi === "0%" ? "teal" : "coral");
+      const bwEl = document.getElementById("numa-bw");
+      bwEl.textContent = m.bw;
+      bwEl.className = "stat-v " + (m.tone === "teal" ? "teal" : m.tone === "gold" ? "blue" : "coral");
+      const msgEl = document.getElementById("numa-msg");
+      msgEl.className = "takeaway " + (m.tone === "teal" ? "teal" : "coral");
+      msgEl.textContent = m.msg;
+
+      const bwNum = parseFloat(m.bw);
+      const barW = Math.round((bwNum / 372) * 480);
+      const barFill = m.tone === "teal" ? "#0D9488" : m.tone === "gold" ? "#0B4F8A" : "#C2410C";
+      const n1Fill = m.n1Pages.startsWith("0%") ? "#F5F5F5" : "#F0FDFA";
+      const n1Stroke = m.n1Pages.startsWith("0%") ? "#D4D4D4" : "#0D9488";
+      const n0Fill = m.n0Pages.startsWith("0%") ? "#F5F5F5" : (m.tone === "coral" && activeNuma === "serial" ? "#FFF7ED" : "#F0FDFA");
+      const n0Stroke = m.n0Pages.startsWith("0%") ? "#D4D4D4" : (m.tone === "coral" && activeNuma === "serial" ? "#C2410C" : "#0D9488");
+
+      numaSvg.innerHTML = `
+        <rect x="20" y="14" width="256" height="162" rx="8" fill="#FAFAFA" stroke="#D4D4D4"/>
+        <text x="34" y="34" font-size="11" font-weight="700" fill="#525252">SOCKET 0 · NUMA NODE 0</text>
+        <rect x="34" y="46" width="106" height="114" rx="6" fill="#FFFFFF" stroke="#0B4F8A" stroke-width="1.6"/>
+        <text x="87" y="76" text-anchor="middle" font-size="12" font-weight="700" fill="#171717">Cores 0..31</text>
+        <text x="87" y="96" text-anchor="middle" font-size="11" fill="#525252">32 threads</text>
+        <text x="87" y="138" text-anchor="middle" font-size="11" font-weight="600" fill="#0B4F8A">dist 10 (82 ns)</text>
+
+        <rect x="156" y="46" width="106" height="114" rx="6" fill="${n0Fill}" stroke="${n0Stroke}" stroke-width="1.6"/>
+        <text x="209" y="76" text-anchor="middle" font-size="12" font-weight="700" fill="#171717">Node 0 DDR5</text>
+        <text x="209" y="96" text-anchor="middle" font-size="11" fill="#525252">8ch · 190 GB/s</text>
+        <text x="209" y="138" text-anchor="middle" font-size="11" font-weight="700" fill="${n0Stroke}">${m.n0Pages}</text>
+
+        <rect x="364" y="14" width="256" height="162" rx="8" fill="#FAFAFA" stroke="#D4D4D4"/>
+        <text x="378" y="34" font-size="11" font-weight="700" fill="#525252">SOCKET 1 · NUMA NODE 1</text>
+        <rect x="378" y="46" width="106" height="114" rx="6" fill="${m.c1Active ? "#FFFFFF" : "#F5F5F5"}" stroke="${m.c1Active ? "#0B4F8A" : "#D4D4D4"}" stroke-width="1.6"/>
+        <text x="431" y="76" text-anchor="middle" font-size="12" font-weight="700" fill="${m.c1Active ? "#171717" : "#737373"}">Cores 32..63</text>
+        <text x="431" y="96" text-anchor="middle" font-size="11" fill="#525252">${m.c1Active ? "32 threads" : "Masked off"}</text>
+        <text x="431" y="138" text-anchor="middle" font-size="11" font-weight="600" fill="${m.c1Active ? "#0B4F8A" : "#737373"}">${m.c1Active ? "active" : "cpubind=0"}</text>
+
+        <rect x="500" y="46" width="106" height="114" rx="6" fill="${n1Fill}" stroke="${n1Stroke}" stroke-width="1.6"/>
+        <text x="553" y="76" text-anchor="middle" font-size="12" font-weight="700" fill="#171717">Node 1 DDR5</text>
+        <text x="553" y="96" text-anchor="middle" font-size="11" fill="#525252">8ch · 190 GB/s</text>
+        <text x="553" y="138" text-anchor="middle" font-size="11" font-weight="700" fill="${n1Stroke}">${m.n1Pages}</text>
+
+        ${m.local0 ? `<line x1="140" y1="104" x2="156" y2="104" stroke="#0D9488" stroke-width="4"/>` : ""}
+        ${m.local1 ? `<line x1="484" y1="104" x2="500" y2="104" stroke="#0D9488" stroke-width="4"/>` : ""}
+        <line x1="276" y1="95" x2="364" y2="95" stroke="${m.upi01 || m.upi10 ? "#C2410C" : "#D4D4D4"}" stroke-width="${m.upi01 || m.upi10 ? "3.5" : "1.5"}" stroke-dasharray="${m.upi01 || m.upi10 ? "6 4" : "3 3"}"/>
+        <text x="320" y="86" text-anchor="middle" font-size="11" font-weight="700" fill="${m.upi01 || m.upi10 ? "#C2410C" : "#737373"}">UPI dist 21</text>
+        ${m.upi01 ? `<path d="M 262 114 C 310 114, 330 114, 378 114" fill="none" stroke="#C2410C" stroke-width="2.6"/>` : ""}
+        ${m.upi10 ? `<path d="M 553 46 C 553 6, 87 6, 87 46" fill="none" stroke="#C2410C" stroke-width="2.6" stroke-dasharray="6 4"/>` : ""}
+
+        <text x="24" y="204" font-size="11" font-weight="600" fill="#171717">Sustained STREAM / Stencil Roof (${m.bw} of 372 GB/s, T_eff ≈ ${m.lat})</text>
+        <rect x="24" y="214" width="480" height="16" rx="4" fill="#E5E5E5"/>
+        <rect x="24" y="214" width="${barW}" height="16" rx="4" fill="${barFill}"/>
+        <text x="516" y="226" font-size="12" font-weight="700" fill="${barFill}">${Math.round((bwNum / 372) * 100)}% roof</text>
+      `;
+    }
+
+    document.querySelectorAll("[data-numa]").forEach(btn => {
+      btn.onclick = () => {
+        document.querySelectorAll("[data-numa]").forEach(b => b.classList.remove("active"));
+        btn.classList.add("active");
+        activeNuma = btn.dataset.numa;
+        drawNuma();
+      };
+    });
+    drawNuma();
+
+    // ---- LAB 3: AMDAHL & GUSTAFSON ----
     const amF = document.getElementById("am-f");
     const amK = document.getElementById("am-k");
     const amSvg = document.getElementById("am-svg");

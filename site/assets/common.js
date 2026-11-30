@@ -1,7 +1,7 @@
 (function () {
   const navItems = [
     { href: "index.html", label: "Home", subtitle: "Knowledge graph, 24-week roadmap, and ASC27 timeline" },
-    { href: "stage1-foundations.html", label: "Stage 1: Physics", subtitle: "Cache locality, Amdahl scaling, and Roofline model" },
+    { href: "stage1-foundations.html", label: "Stage 1: Physics", subtitle: "Cache locality, NUMA first-touch, Amdahl scaling, and Roofline" },
     { href: "stage2-parallelism.html", label: "Stage 2: Parallel", subtitle: "False sharing, MPI 2D halo, and CUDA GEMM tiling" },
     { href: "stage3-ai-systems.html", label: "Stage 3: AI & Porting", subtitle: "VRAM budget, Ring All-Reduce, KV cache, and AMSS-NCKU" },
     { href: "stage4-asc-sprint.html", label: "Stage 4: ASC Sprint", subtitle: "HPL tuning, power wall DVFS, and QiboTN qubit memory" },
@@ -23,6 +23,7 @@
       color: "#0B4F8A",
       items: [
         { id: "cache", href: "stage1-foundations.html#cache", label: "Cache Locality" },
+        { id: "numa", href: "stage1-foundations.html#numa", label: "NUMA & First-Touch" },
         { id: "amdahl", href: "stage1-foundations.html#amdahl", label: "Amdahl & Gustafson" },
         { id: "roofline", href: "stage1-foundations.html#roofline", label: "Roofline Explorer" }
       ]
